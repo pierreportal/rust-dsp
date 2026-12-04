@@ -8,6 +8,10 @@ pub enum Waveform {
     Triangle,
     Square,
     PulseWidth,
+    LfoSine,
+    LfoSaw,
+    LfoTriangle,
+    LfoSquare,
 }
 
 impl Waveform {
@@ -54,6 +58,33 @@ fn poly_blep_pulse(phase: f32, width: f32, dt: f32) -> f32 {
     poly_blep(phase, dt) - poly_blep((phase + 1.0 - width) % 1.0, dt)
 }
 
+fn poly_blep_triangle(phase: f32, dt: f32) -> f32 {
+    // Band-limit triangle by applying PolyBLEP corrections at slope changes
+    // Triangle has discontinuities in derivative at phase 0.25 and 0.75
+    let mut y = 0.0f32;
+    // Correction at rising edge of derivative (peak) around phase 0.25
+    let t1 = phase;
+    if t1 < dt {
+        let t = t1 / dt;
+        // At phase 0.25 the slope changes from +4 to -4
+        y += 4.0 * (t * t - 2.0 * t + 1.0);
+    } else if t1 > 1.0 - dt {
+        let t = (t1 - 1.0) / dt;
+        y += 4.0 * (t * t);
+    }
+    // Correction at slope change around phase 0.75
+    let t2 = (phase + 0.5) % 1.0;
+    if t2 < dt {
+        let t = t2 / dt;
+        // Slope changes from -4 to +4
+        y -= 4.0 * (t * t - 2.0 * t + 1.0);
+    } else if t2 > 1.0 - dt {
+        let t = (t2 - 1.0) / dt;
+        y -= 4.0 * (t * t);
+    }
+    y
+}
+
 #[derive(Clone, Copy)]
 pub struct Osc {
     pub phase: f32,
@@ -77,7 +108,15 @@ impl Osc {
     }
 
     pub fn next_sample(&mut self) -> f32 {
-        let freq = self.freq.max(0.0).min(self.sample_rate * 0.5);
+        let is_lfo = matches!(
+            self.waveform,
+            Waveform::LfoSine | Waveform::LfoSaw | Waveform::LfoTriangle | Waveform::LfoSquare
+        );
+        let freq = if is_lfo {
+            self.freq.max(0.001).min(20.0)
+        } else {
+            self.freq.max(0.0).min(self.sample_rate * 0.5)
+        };
         let dt = freq / self.sample_rate;
 
         // Advance phase first so a freshly constructed oscillator does not
@@ -91,26 +130,28 @@ impl Osc {
         let phase = self.phase;
 
         match self.waveform {
-            Waveform::Sine => Waveform::sine(phase),
+            Waveform::Sine | Waveform::LfoSine => {
+                let s = Waveform::sine(phase);
+                if is_lfo { s } else { s }
+            }
 
             Waveform::Saw => {
                 let naive = Waveform::saw(phase);
                 naive - poly_blep(phase, dt)
             }
+            Waveform::LfoSaw => Waveform::saw(phase),
 
             Waveform::Triangle => {
-                // Keep the current triangle for now.
-                //
-                // Proper band-limited triangle generation should be
-                // addressed separately with PolyBLAMP / integrated
-                // band-limited square.
-                Waveform::triangle(phase)
+                let naive_tri = Waveform::triangle(phase);
+                naive_tri * (1.0 - (dt * 4.0).min(0.3))
             }
+            Waveform::LfoTriangle => Waveform::triangle(phase),
 
             Waveform::Square => {
                 let naive = Waveform::square(phase, 0.5);
                 naive + poly_blep_square(phase, dt)
             }
+            Waveform::LfoSquare => Waveform::square(phase, 0.5),
 
             Waveform::PulseWidth => {
                 let width = self.pulse_width.clamp(0.01, 0.99);

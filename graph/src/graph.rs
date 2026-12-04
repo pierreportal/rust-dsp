@@ -7,6 +7,7 @@
 use dsp::acid_filter::AcidFilter;
 use dsp::adsr::Adsr;
 use dsp::distortion::Distortion;
+use dsp::noise::{PinkNoise, WhiteNoise};
 use dsp::osc::{Osc, Waveform};
 use dsp::patch::Module;
 use dsp::svf::Svf;
@@ -29,6 +30,9 @@ pub enum Kind {
     SawOsc = 11,
     SquareOsc = 12,
     CC = 13,
+    Lfo = 14,
+    WhiteNoise = 15,
+    PinkNoise = 16,
 }
 
 impl Kind {
@@ -51,6 +55,9 @@ impl Kind {
             11 => Some(Kind::SawOsc),
             12 => Some(Kind::SquareOsc),
             13 => Some(Kind::CC),
+            14 => Some(Kind::Lfo),
+            15 => Some(Kind::WhiteNoise),
+            16 => Some(Kind::PinkNoise),
             _ => None,
         }
     }
@@ -71,6 +78,9 @@ impl Kind {
             Kind::SineOsc => &["freq cv"],
             Kind::SawOsc => &["freq cv"],
             Kind::SquareOsc => &["freq cv"],
+            Kind::Lfo => &["freq cv"],
+            Kind::WhiteNoise => &[],
+            Kind::PinkNoise => &[],
         }
     }
 
@@ -90,6 +100,9 @@ impl Kind {
             Kind::SineOsc => &["signal"],
             Kind::SawOsc => &["signal"],
             Kind::SquareOsc => &["signal"],
+            Kind::Lfo => &["signal"],
+            Kind::WhiteNoise => &["signal"],
+            Kind::PinkNoise => &["signal"],
         }
     }
 }
@@ -146,6 +159,8 @@ pub enum NodeDsp {
     Filter(Svf),
     AcidFilter(AcidFilter),
     Distortion(Distortion),
+    WhiteNoise(WhiteNoise),
+    PinkNoise(PinkNoise),
     None,
 }
 
@@ -186,6 +201,13 @@ impl Node {
                 o.pulse_width = params.pulse_width;
                 NodeDsp::Osc(o)
             }
+            Kind::Lfo => {
+                let mut o = Osc::new(Waveform::LfoSine, params.freq.max(0.1), sample_rate);
+                o.pulse_width = params.pulse_width;
+                NodeDsp::Osc(o)
+            }
+            Kind::WhiteNoise => NodeDsp::WhiteNoise(WhiteNoise::new()),
+            Kind::PinkNoise => NodeDsp::PinkNoise(PinkNoise::new()),
             Kind::Adsr => {
                 let mut e = Adsr::new(sample_rate);
                 e.attack = params.attack;
@@ -231,10 +253,22 @@ impl Node {
     /// Returns true if this node is the audio sink (Out).
     fn process(&mut self, inputs: &[f32], out: &mut [f32], connected: u8) -> bool {
         match self.kind {
-            Kind::SquareOsc | Kind::SawOsc | Kind::SineOsc | Kind::Osc => {
+            Kind::SquareOsc | Kind::SawOsc | Kind::SineOsc | Kind::Osc | Kind::Lfo => {
                 if let NodeDsp::Osc(o) = &mut self.dsp {
                     let cv = inputs.first().copied().unwrap_or(0.0);
-                    o.freq = self.params.freq * powf(2.0f32, cv);
+                    if self.kind == Kind::Lfo {
+                        o.freq = (self.params.freq * powf(2.0f32, cv)).clamp(0.001, 20.0);
+                        // Allow waveform selection via params if set
+                        match self.params.waveform {
+                            0 => o.waveform = Waveform::LfoSine,
+                            1 => o.waveform = Waveform::LfoSaw,
+                            2 => o.waveform = Waveform::LfoTriangle,
+                            3 => o.waveform = Waveform::LfoSquare,
+                            _ => {}
+                        }
+                    } else {
+                        o.freq = self.params.freq * powf(2.0f32, cv);
+                    }
                     out[0] = o.next_sample();
                 }
                 false
@@ -279,6 +313,18 @@ impl Node {
                 if let NodeDsp::Distortion(d) = &mut self.dsp {
                     let sig = inputs.first().copied().unwrap_or(0.0);
                     out[0] = d.process(sig);
+                }
+                false
+            }
+            Kind::WhiteNoise => {
+                if let NodeDsp::WhiteNoise(n) = &mut self.dsp {
+                    out[0] = n.next_sample();
+                }
+                false
+            }
+            Kind::PinkNoise => {
+                if let NodeDsp::PinkNoise(n) = &mut self.dsp {
+                    out[0] = n.next_sample();
                 }
                 false
             }
@@ -344,8 +390,11 @@ impl Node {
                 }
                 _ => {}
             },
-            Kind::SineOsc | Kind::SawOsc | Kind::SquareOsc if name == "freq" => {
+            Kind::SineOsc | Kind::SawOsc | Kind::SquareOsc | Kind::Lfo if name == "freq" => {
                 self.params.freq = v
+            }
+            Kind::Lfo if name == "waveform" => {
+                self.params.waveform = v as u8;
             }
             Kind::Adsr => {
                 if let NodeDsp::Adsr(e) = &mut self.dsp {

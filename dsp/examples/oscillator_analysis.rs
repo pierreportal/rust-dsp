@@ -31,13 +31,13 @@ fn naive_render(waveform: Waveform, frequency: f32, pulse_width: f32) -> Vec<f32
             }
 
             match waveform {
-                Waveform::Sine => libm::sinf(phase * core::f32::consts::TAU),
+                Waveform::Sine | Waveform::LfoSine => libm::sinf(phase * core::f32::consts::TAU),
 
-                Waveform::Saw => 2.0 * phase - 1.0,
+                Waveform::Saw | Waveform::LfoSaw => 2.0 * phase - 1.0,
 
-                Waveform::Triangle => 2.0 * ((2.0 * phase - 1.0).abs() - 0.5),
+                Waveform::Triangle | Waveform::LfoTriangle => 2.0 * ((2.0 * phase - 1.0).abs() - 0.5),
 
-                Waveform::Square => {
+                Waveform::Square | Waveform::LfoSquare => {
                     if phase < 0.5 {
                         1.0
                     } else {

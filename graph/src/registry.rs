@@ -42,6 +42,9 @@ pub fn color(kind: Kind) -> &'static str {
         Kind::Out => "#ef4444",
         Kind::Midi => "#ec4899",
         Kind::CC => "#84cc16",
+        Kind::Lfo => "#f59e0b",
+        Kind::WhiteNoise => "#94a3b8",
+        Kind::PinkNoise => "#cbd5e1",
     }
 }
 
@@ -54,6 +57,9 @@ pub fn palette_order() -> &'static [Kind] {
         Kind::SineOsc,
         Kind::SquareOsc,
         Kind::SawOsc,
+        Kind::Lfo,
+        Kind::WhiteNoise,
+        Kind::PinkNoise,
         Kind::Adsr,
         Kind::Filter,
         Kind::AcidFilter,
@@ -180,6 +186,24 @@ pub fn params(kind: Kind) -> &'static [ParamSpec] {
     match kind {
         Kind::Osc => osc_params(),
         Kind::SineOsc | Kind::SawOsc | Kind::SquareOsc => single_wave_osc_params(),
+        Kind::Lfo => &[
+            ParamSpec {
+                name: "freq",
+                label: "freq (Hz)",
+                min: 0.01,
+                max: 20.0,
+                step: 0.01,
+                default: 1.0,
+            },
+            ParamSpec {
+                name: "waveform",
+                label: "wave (0-3)",
+                min: 0.0,
+                max: 3.0,
+                step: 1.0,
+                default: 0.0,
+            },
+        ],
         Kind::Adsr => adsr_params(),
         Kind::Filter | Kind::AcidFilter => filter_params(),
         Kind::Distortion => distortion_params(),
@@ -195,6 +219,8 @@ pub fn params(kind: Kind) -> &'static [ParamSpec] {
         }],
         Kind::Out => EMPTY,
         Kind::Midi => EMPTY,
+        Kind::WhiteNoise => EMPTY,
+        Kind::PinkNoise => EMPTY,
         // `cc` picks the controller; `depth` is the bipolar sweep range in
         // octaves, which matches the `2^cv` convention of the CV inputs.
         Kind::CC => &[
@@ -234,6 +260,9 @@ pub fn label(kind: Kind) -> &'static str {
         Kind::Out => "Output",
         Kind::Midi => "MIDI / CV",
         Kind::CC => "Controller",
+        Kind::Lfo => "LFO",
+        Kind::WhiteNoise => "White Noise",
+        Kind::PinkNoise => "Pink Noise",
     }
 }
 
